@@ -1,0 +1,1392 @@
+app.js
+
+models/listing.js
+
+models/review.js
+
+models/user.js
+
+routes/listing.js
+
+routes/review.js
+
+routes/user.js
+
+utils/wrapAsync.js
+
+utils/ExpressError.js
+
+init/data.js
+
+init/index.js
+
+public/css/style.css
+
+public/js/script.js
+
+views/layouts/boilerplate.ejs
+
+views/includes/*.ejs
+
+views/listings/*, views/users/signup.ejs, views/error.ejs
+
+This order builds your understanding from architecture and data flow → route logic → utilities → database setup → assets → views/UI
+
+
+
+
+C:\MajorProject\app.js
+
+const express = require("express");
+const app = express();
+const mongoose = require("mongoose");
+const path = require("path");
+const methodOverride = require("method-override");
+const ejsMate = require("ejs-mate");
+const ExpressError = require("./utils/ExpressError.js");
+const session = require("express-session");
+const flash = require("connect-flash");
+const passport = require("passport");
+const LocalStrategy = require("passport-local");
+const User = require("./models/user.js");
+
+// const { listingSchema } = require("./schema.js");
+const listingRouter = require("./routes/listing.js");
+const reviewRouter = require("./routes/review.js");
+const userRouter = require("./routes/user.js");
+// const { createSecretKey } = require("crypto");
+
+
+const MONGO_URL = "mongodb://127.0.0.1:27017/wanderlust";                                                           
+main()
+.then(() => {
+    console.log("connected to DB");
+})
+.catch((err) => {
+    console.log(err);
+});
+
+async function main() {
+    await mongoose.connect(MONGO_URL);
+}
+
+app.set("view engine", "ejs"); 
+app.set("views" , path.join(__dirname , "views"));
+app.use(express.urlencoded({extended: true}));
+app.use(methodOverride("_method"));
+app.engine("ejs" , ejsMate);
+app.use(express.static(path.join(__dirname , "/public")));
+
+const sessionOptions = {
+    secret : "mysupersecretcode",
+    resave : false,
+    saveUninitialized : true,
+    cookie : {
+        expires : Date.now() + 7 * 24 * 60 * 60 * 1000,
+        maxAge : 7 * 24 * 60 * 60 * 1000,
+        httpOnly : true,
+    },
+    //for above one cookie : This cookie object sets a cookie that expires in 7 days (maxAge) 
+    // and is only accessible by the server (httpOnly: true).
+};
+
+app.get("/" , (req,res) => {
+    res.send("Hi , I am root");
+});
+
+app.use(session(sessionOptions));
+app.use(flash());
+
+//Day 50 - 07 : Configuring Strategy from line 61 to 66
+app.use(passport.initialize());
+app.use(passport.session());
+passport.use(new LocalStrategy(User.authenticate()));
+
+passport.serializeUser(User.serializeUser());
+passport.deserializeUser(User.deserializeUser());
+
+app.use((req , res , next) => {
+    res.locals.success = req.flash("success");
+    //Flash 1 B ] This above single line :  puts the success message into res.locals.success so you can show it to the user in the page.
+    //Extra Comment : This above line : takes the flash message stored in "success", and puts it into res.locals.success . So that the EJS page can use it.
+
+    // Flash 1 A ]   \routes\listing.js
+    //Flash 1 C ]  \views\includes\flash.ejs
+    
+    res.locals.error = req.flash("error");
+    //This above single line: puts the error message into res.locals.error so you can show it to the user in the page.
+    next();
+   // After next(), the code moves to the next part like routes "/listings".
+});
+
+app.get("/demouser" , async (req , res) => {
+    let fakeUser = new User({
+        email : "student@gmail.com",
+        username : "delta-student",
+    });
+
+    let registeredUser = await User.register(fakeUser , "helloworld");
+//for above single line : User.register(fakeUser, "helloworld") is a Passport-Local-Mongoose method that creates 
+// a new user and securely hashes the password before saving it to the database.
+    res.send(registeredUser);
+})
+
+app.use("/listings" , listingRouter);
+//for above one :  "if a route starts with /listings, go to the listings router (which is stored in the variable listings, and is imported from listing.js)."
+
+app.use("/listings/:id/reviews" , reviewRouter);
+//for above one: "If a route starts with /listings/:id/reviews, go to the reviews router (which is stored in the variable reviews, and is imported from review.js)."
+
+app.use("/" , userRouter);
+//for above one : Any request starting with / will be passed to userRouter for handling.
+
+//Day 45 : 05 : ExpressError : From line 109 to 139 and ExpressError.js file 
+
+//ExpressError
+
+//localhost:8080/listings ki jagah , ye search kiya localhost:8080/hello to ye error generate hoga : Pages not found
+app.all("*" , (req , res , next) => {
+    next(new ExpressError(404 , "Pages not found"));
+});
+
+
+//fro below one , ye sabhi ke liye error generate karne ke liye use hoge  : //Index Route  , Create Route , Edit Route  
+
+app.use((err , req , res , next) => {
+    let { statusCode = 500 , message = "Something Went Wrong"} = err;
+    res.status(statusCode).render("error.ejs" , {message});
+    // res.status(statusCode).send(message);
+});
+
+
+app.listen(8080 , () => {
+    console.log("server is listening on port 8080");
+});
+
+
+
+
+C:\MajorProject\init\data.js
+//Day 41 : 04 : Initialize Database 
+const sampleListings = [
+  {
+    title: "Cozy Beachfront Cottage",
+    description:
+      "Escape to this charming beachfront cottage for a relaxing getaway. Enjoy stunning ocean views and easy access to the beach.",
+    image: "https://images.unsplash.com/photo-1552733407-5d5c46c3bb3b?ixlib=rb-4.0.3&ixid=M3wxMjA3fDB8MHxzZWFyY2h8MTB8fHRyYXZlbHxlbnwwfHwwfHx8MA%3D%3D&auto=format&fit=crop&w=800&q=60",
+    price: 1500,
+    location: "Malibu",
+    country: "United States",
+  },
+  {
+    title: "Modern Loft in Downtown",
+    description:
+      "Stay in the heart of the city in this stylish loft apartment. Perfect for urban explorers!",
+    image: "https://images.unsplash.com/photo-1501785888041-af3ef285b470?ixlib=rb-4.0.3&ixid=M3wxMjA3fDB8MHxzZWFyY2h8MTh8fHRyYXZlbHxlbnwwfHwwfHx8MA%3D%3D&auto=format&fit=crop&w=800&q=60",
+    price: 1200,
+    location: "New York City",
+    country: "United States",
+  },
+  {
+    title: "Mountain Retreat",
+    description:
+      "Unplug and unwind in this peaceful mountain cabin. Surrounded by nature, it's a perfect place to recharge.",
+    image: "https://images.unsplash.com/photo-1571896349842-33c89424de2d?ixlib=rb-4.0.3&ixid=M3wxMjA3fDB8MHxzZWFyY2h8N3x8aG90ZWxzfGVufDB8fDB8fHww&auto=format&fit=crop&w=800&q=60",
+    price: 1000,
+    location: "Aspen",
+    country: "United States",
+  },
+  {
+    title: "Historic Villa in Tuscany",
+    description:
+      "Experience the charm of Tuscany in this beautifully restored villa. Explore the rolling hills and vineyards.",
+    image: "https://images.unsplash.com/photo-1566073771259-6a8506099945?ixlib=rb-4.0.3&ixid=M3wxMjA3fDB8MHxzZWFyY2h8M3x8aG90ZWxzfGVufDB8fDB8fHww&auto=format&fit=crop&w=800&q=60",
+    price: 2500,
+    location: "Florence",
+    country: "Italy",
+  },
+  {
+    title: "Secluded Treehouse Getaway",
+    description:
+      "Live among the treetops in this unique treehouse retreat. A true nature lover's paradise.",
+    image: "https://images.unsplash.com/photo-1520250497591-112f2f40a3f4?ixlib=rb-4.0.3&ixid=M3wxMjA3fDB8MHxzZWFyY2h8MTV8fGhvdGVsc3xlbnwwfHwwfHx8MA%3D%3D&auto=format&fit=crop&w=800&q=60",
+    price: 800,
+    location: "Portland",
+    country: "United States",
+  },
+  {
+    title: "Beachfront Paradise",
+    description:
+      "Step out of your door onto the sandy beach. This beachfront condo offers the ultimate relaxation.",
+    image: "https://images.unsplash.com/photo-1571003123894-1f0594d2b5d9?ixlib=rb-4.0.3&ixid=M3wxMjA3fDB8MHxzZWFyY2h8MjB8fGhvdGVsc3xlbnwwfHwwfHx8MA%3D%3D&auto=format&fit=crop&w=800&q=60",
+    price: 2000,
+    location: "Cancun",
+    country: "Mexico",
+  },
+  {
+    title: "Rustic Cabin by the Lake",
+    description:
+      "Spend your days fishing and kayaking on the serene lake. This cozy cabin is perfect for outdoor enthusiasts.",
+    image: "https://images.unsplash.com/photo-1464822759023-fed622ff2c3b?ixlib=rb-4.0.3&ixid=M3wxMjA3fDB8MHxzZWFyY2h8MTB8fG1vdW50YWlufGVufDB8fDB8fHww&auto=format&fit=crop&w=800&q=60",
+    price: 900,
+    location: "Lake Tahoe",
+    country: "United States",
+  },
+  {
+    title: "Luxury Penthouse with City Views",
+    description:
+      "Indulge in luxury living with panoramic city views from this stunning penthouse apartment.",
+    image: "https://images.unsplash.com/photo-1622396481328-9b1b78cdd9fd?ixlib=rb-4.0.3&ixid=M3wxMjA3fDB8MHxzZWFyY2h8M3x8c2t5JTIwdmFjYXRpb258ZW58MHx8MHx8fDA%3D&auto=format&fit=crop&w=800&q=60",
+    price: 3500,
+    location: "Los Angeles",
+    country: "United States",
+  },
+  {
+    title: "Ski-In/Ski-Out Chalet",
+    description:
+      "Hit the slopes right from your doorstep in this ski-in/ski-out chalet in the Swiss Alps.",
+    image: "https://images.unsplash.com/photo-1502784444187-359ac186c5bb?ixlib=rb-4.0.3&ixid=M3wxMjA3fDB8MHxzZWFyY2h8MTJ8fHNreSUyMHZhY2F0aW9ufGVufDB8fDB8fHww&auto=format&fit=crop&w=800&q=60",
+    price: 3000,
+    location: "Verbier",
+    country: "Switzerland",
+  },
+  {
+    title: "Safari Lodge in the Serengeti",
+    description:
+      "Experience the thrill of the wild in a comfortable safari lodge. Witness the Great Migration up close.",
+    image: "https://images.unsplash.com/photo-1493246507139-91e8fad9978e?ixlib=rb-4.0.3&ixid=M3wxMjA3fDB8MHxzZWFyY2h8Mjl8fG1vdW50YWlufGVufDB8fDB8fHww&auto=format&fit=crop&w=800&q=60",
+    price: 4000,
+    location: "Serengeti National Park",
+    country: "Tanzania",
+  },
+  {
+    title: "Historic Canal House",
+    description:
+      "Stay in a piece of history in this beautifully preserved canal house in Amsterdam's iconic district.",
+    image: "https://images.unsplash.com/photo-1504280390367-361c6d9f38f4?ixlib=rb-4.0.3&ixid=M3wxMjA3fDB8MHxzZWFyY2h8M3x8Y2FtcGluZ3xlbnwwfHwwfHx8MA%3D%3D&auto=format&fit=crop&w=800&q=60",
+    price: 1800,
+    location: "Amsterdam",
+    country: "Netherlands",
+  },
+  {
+    title: "Private Island Retreat",
+    description:
+      "Have an entire island to yourself for a truly exclusive and unforgettable vacation experience.",
+    image: "https://images.unsplash.com/photo-1618140052121-39fc6db33972?ixlib=rb-4.0.3&ixid=M3wxMjA3fDB8MHxzZWFyY2h8NHx8bG9kZ2V8ZW58MHx8MHx8fDA%3D&auto=format&fit=crop&w=800&q=60",
+    price: 10000,
+    location: "Fiji",
+    country: "Fiji",
+  },
+  {
+    title: "Charming Cottage in the Cotswolds",
+    description:
+      "Escape to the picturesque Cotswolds in this quaint and charming cottage with a thatched roof.",
+    image: "https://images.unsplash.com/photo-1602088113235-229c19758e9f?ixlib=rb-4.0.3&ixid=M3wxMjA3fDB8MHxzZWFyY2h8N3x8YmVhY2glMjB2YWNhdGlvbnxlbnwwfHwwfHx8MA%3D%3D&auto=format&fit=crop&w=800&q=60",
+    price: 1200,
+    location: "Cotswolds",
+    country: "United Kingdom",
+  },
+  {
+    title: "Historic Brownstone in Boston",
+    description:
+      "Step back in time in this elegant historic brownstone located in the heart of Boston.",
+    image: "https://images.unsplash.com/photo-1533619239233-6280475a633a?ixlib=rb-4.0.3&ixid=M3wxMjA3fDB8MHxzZWFyY2h8MTR8fHNreSUyMHZhY2F0aW9ufGVufDB8fDB8fHww&auto=format&fit=crop&w=800&q=60",
+    price: 2200,
+    location: "Boston",
+    country: "United States",
+  },
+  {
+    title: "Beachfront Bungalow in Bali",
+    description:
+      "Relax on the sandy shores of Bali in this beautiful beachfront bungalow with a private pool.",
+    image: "https://images.unsplash.com/photo-1602391833977-358a52198938?ixlib=rb-4.0.3&ixid=M3wxMjA3fDB8MHxzZWFyY2h8MzJ8fGNhbXBpbmd8ZW58MHx8MHx8fDA%3D&auto=format&fit=crop&w=800&q=60",
+    price: 1800,
+    location: "Bali",
+    country: "Indonesia",
+  },
+  {
+    title: "Mountain View Cabin in Banff",
+    description:
+      "Enjoy breathtaking mountain views from this cozy cabin in the Canadian Rockies.",
+    image: "https://images.unsplash.com/photo-1521401830884-6c03c1c87ebb?ixlib=rb-4.0.3&ixid=M3wxMjA3fDB8MHxzZWFyY2h8MTJ8fGxvZGdlfGVufDB8fDB8fHww&auto=format&fit=crop&w=800&q=60",
+    price: 1500,
+    location: "Banff",
+    country: "Canada",
+  },
+  {
+    title: "Art Deco Apartment in Miami",
+    description:
+      "Step into the glamour of the 1920s in this stylish Art Deco apartment in South Beach.",
+    image: "https://plus.unsplash.com/premium_photo-1670963964797-942df1804579?ixlib=rb-4.0.3&ixid=M3wxMjA3fDB8MHxzZWFyY2h8MTZ8fGxvZGdlfGVufDB8fDB8fHww&auto=format&fit=crop&w=800&q=60",
+    price: 1600,
+    location: "Miami",
+    country: "United States",
+  },
+  {
+    title: "Tropical Villa in Phuket",
+    description:
+      "Escape to a tropical paradise in this luxurious villa with a private infinity pool in Phuket.",
+    image: "https://images.unsplash.com/photo-1470165301023-58dab8118cc9?ixlib=rb-4.0.3&ixid=M3wxMjA3fDB8MHxzZWFyY2h8MTl8fGxvZGdlfGVufDB8fDB8fHww&auto=format&fit=crop&w=800&q=60",
+    price: 3000,
+    location: "Phuket",
+    country: "Thailand",
+  },
+  {
+    title: "Historic Castle in Scotland",
+    description:
+      "Live like royalty in this historic castle in the Scottish Highlands. Explore the rugged beauty of the area.",
+    image: "https://images.unsplash.com/photo-1585543805890-6051f7829f98?ixlib=rb-4.0.3&ixid=M3wxMjA3fDB8MHxzZWFyY2h8MTl8fGJlYWNoJTIwdmFjYXRpb258ZW58MHx8MHx8fDA%3D&auto=format&fit=crop&w=800&q=60",
+    price: 4000,
+    location: "Scottish Highlands",
+    country: "United Kingdom",
+  },
+  {
+    title: "Desert Oasis in Dubai",
+    description:
+      "Experience luxury in the middle of the desert in this opulent oasis in Dubai with a private pool.",
+    image: "https://images.unsplash.com/photo-1518684079-3c830dcef090?ixlib=rb-4.0.3&ixid=M3wxMjA3fDB8MHxzZWFyY2h8Mnx8ZHViYWl8ZW58MHx8MHx8fDA%3D&auto=format&fit=crop&w=800&q=60",
+    price: 5000,
+    location: "Dubai",
+    country: "United Arab Emirates",
+  },
+  {
+    title: "Rustic Log Cabin in Montana",
+    description:
+      "Unplug and unwind in this cozy log cabin surrounded by the natural beauty of Montana.",
+    image: "https://images.unsplash.com/photo-1586375300773-8384e3e4916f?ixlib=rb-4.0.3&ixid=M3wxMjA3fDB8MHxzZWFyY2h8MTN8fGxvZGdlfGVufDB8fDB8fHww&auto=format&fit=crop&w=800&q=60",
+    price: 1100,
+    location: "Montana",
+    country: "United States",
+  },
+  {
+    title: "Beachfront Villa in Greece",
+    description:
+      "Enjoy the crystal-clear waters of the Mediterranean in this beautiful beachfront villa on a Greek island.",
+    image: "https://images.unsplash.com/photo-1602343168117-bb8ffe3e2e9f?ixlib=rb-4.0.3&ixid=M3wxMjA3fDB8MHxzZWFyY2h8NXx8dmlsbGF8ZW58MHx8MHx8fDA%3D&auto=format&fit=crop&w=800&q=60",
+    price: 2500,
+    location: "Mykonos",
+    country: "Greece",
+  },
+  {
+    title: "Eco-Friendly Treehouse Retreat",
+    description:
+      "Stay in an eco-friendly treehouse nestled in the forest. It's the perfect escape for nature lovers.",
+    image: "https://images.unsplash.com/photo-1488462237308-ecaa28b729d7?ixlib=rb-4.0.3&ixid=M3wxMjA3fDB8MHxzZWFyY2h8OXx8c2t5JTIwdmFjYXRpb258ZW58MHx8MHx8fDA%3D&auto=format&fit=crop&w=800&q=60",
+    price: 750,
+    location: "Costa Rica",
+    country: "Costa Rica",
+  },
+  {
+    title: "Historic Cottage in Charleston",
+    description:
+      "Experience the charm of historic Charleston in this beautifully restored cottage with a private garden.",
+    image: "https://images.unsplash.com/photo-1587381420270-3e1a5b9e6904?ixlib=rb-4.0.3&ixid=M3wxMjA3fDB8MHxzZWFyY2h8MTB8fGxvZGdlfGVufDB8fDB8fHww&auto=format&fit=crop&w=800&q=60",
+    price: 1600,
+    location: "Charleston",
+    country: "United States",
+  },
+  {
+    title: "Modern Apartment in Tokyo",
+    description:
+      "Explore the vibrant city of Tokyo from this modern and centrally located apartment.",
+    image: "https://images.unsplash.com/photo-1480796927426-f609979314bd?ixlib=rb-4.0.3&ixid=M3wxMjA3fDB8MHxzZWFyY2h8MTV8fHRva3lvfGVufDB8fDB8fHww&auto=format&fit=crop&w=800&q=60",
+    price: 2000,
+    location: "Tokyo",
+    country: "Japan",
+  },
+  {
+    title: "Lakefront Cabin in New Hampshire",
+    description:
+      "Spend your days by the lake in this cozy cabin in the scenic White Mountains of New Hampshire.",
+    image: "https://images.unsplash.com/photo-1578645510447-e20b4311e3ce?ixlib=rb-4.0.3&ixid=M3wxMjA3fDB8MHxzZWFyY2h8NDF8fGNhbXBpbmd8ZW58MHx8MHx8fDA%3D&auto=format&fit=crop&w=800&q=60",
+    price: 1200,
+    location: "New Hampshire",
+    country: "United States",
+  },
+  {
+    title: "Luxury Villa in the Maldives",
+    description:
+      "Indulge in luxury in this overwater villa in the Maldives with stunning views of the Indian Ocean.",
+    image: "https://images.unsplash.com/photo-1439066615861-d1af74d74000?ixlib=rb-4.0.3&ixid=M3wxMjA3fDB8MHxzZWFyY2h8NHx8bGFrZXxlbnwwfHwwfHx8MA%3D%3D&auto=format&fit=crop&w=800&q=60",
+    price: 6000,
+    location: "Maldives",
+    country: "Maldives",
+  },
+  {
+    title: "Ski Chalet in Aspen",
+    description:
+      "Hit the slopes in style with this luxurious ski chalet in the world-famous Aspen ski resort.",
+    image: "https://images.unsplash.com/photo-1476514525535-07fb3b4ae5f1?ixlib=rb-4.0.3&ixid=M3wxMjA3fDB8MHxzZWFyY2h8MTh8fGxha2V8ZW58MHx8MHx8fDA%3D&auto=format&fit=crop&w=800&q=60",
+    price: 4000,
+    location: "Aspen",
+    country: "United States",
+  },
+  {
+    title: "Secluded Beach House in Costa Rica",
+    description:
+      "Escape to a secluded beach house on the Pacific coast of Costa Rica. Surf, relax, and unwind.",
+    image: "https://images.unsplash.com/photo-1499793983690-e29da59ef1c2?ixlib=rb-4.0.3&ixid=M3wxMjA3fDB8MHxzZWFyY2h8Mnx8YmVhY2glMjBob3VzZXxlbnwwfHwwfHx8MA%3D%3D&auto=format&fit=crop&w=800&q=60",
+    price: 1800,
+    location: "Costa Rica",
+    country: "Costa Rica",
+  },
+];
+
+module.exports = { data: sampleListings };
+
+
+
+C:\MajorProject\init\index.js
+const mongoose = require("mongoose");
+const initData = require("./data.js");
+const Listing = require("../models/listing.js");
+
+const MONGO_URL = "mongodb://127.0.0.1:27017/wanderlust";
+
+main()
+  .then(() => {
+    console.log("connected to DB");
+  })
+  .catch((err) => {
+    console.log(err);
+  });
+
+async function main() {
+  await mongoose.connect(MONGO_URL);
+}
+
+const initDB = async () => {
+  await Listing.deleteMany({});
+  await Listing.insertMany(initData.data);
+  console.log("data was initialized");
+};
+
+initDB();
+
+
+C:\MajorProject\models\listing.js
+//Day 41 : 02 Listing Model  
+const mongoose = require("mongoose");
+const Schema = mongoose.Schema;
+const Review = require("./review.js");
+
+const listingSchema = new Schema({
+    title : {
+        type : String,
+        required : true,
+    },
+    description : String,
+    image : {
+        type : String,
+        default : "https://images.pexels.com/photos/2674062/pexels-photo-2674062.jpeg?auto=compress&cs=tinysrgb&w=1260&h=750&dpr=2",
+        set : (v) => 
+            v === "" 
+        ? "https://images.pexels.com/photos/2674062/pexels-photo-2674062.jpeg?auto=compress&cs=tinysrgb&w=1260&h=750&dpr=2" 
+        : v,
+    },
+    price : Number,
+    location : String,
+    country : String,
+    reviews : [
+        {
+            type : Schema.Types.ObjectId,
+            ref : "Review",
+        },
+    ],
+});
+
+listingSchema.post("findOneAndDelete" , async (listing) => {
+    if (listing) {
+        await Review.deleteMany({ _id : { $in : listing.reviews } });
+    }
+});
+//For above one from 31 to 35 line : When a listing is deleted, this code also deletes all its related reviews from the Review collection.
+//For above one : If i Delete Listings , like particular title : Mumbai Darshan , then Mumbai Darshan All Review must be deleted 
+
+const Listing = mongoose.model("Listing" , listingSchema);
+module.exports = Listing;
+
+
+
+C:\MajorProject\models\review.js
+//Day 47 - 03 : Creating Review Model
+
+const mongoose = require("mongoose");
+const Schema = mongoose.Schema;
+
+const reviewSchema = new Schema({
+    comment : String,
+    rating : {
+        type : Number,
+        min : 1,
+        max : 5,
+    },
+    createdAt : {
+        type : Date,
+        default : Date.now(),
+    },
+});
+
+module.exports = mongoose.model("Review" , reviewSchema);
+
+
+
+C:\MajorProject\models\user.js
+const mongoose = require("mongoose");
+const Schema = mongoose.Schema;
+const passportLocalMongoose = require("passport-local-mongoose");
+
+const userSchema = new Schema({
+    email : {
+        type : String,
+        required : true,
+    },
+});
+
+userSchema.plugin(passportLocalMongoose);
+
+module.exports = mongoose.model("User" , userSchema);
+
+
+
+// This 12 no line : plugin(passportLocalMongoose);
+// adds everything needed for username/password authentication:
+// i) It adds the username field automatically.
+// ii) It does not store the password directly — it stores a hashed password and a salt for security.
+// iii) It adds useful methods to the schema for registering and authenticating users.
+
+
+
+
+
+C:\MajorProject\public\css\style.css
+body {
+    font-family: "Plus Jakarta Sans" , sans-serif !important;
+    display: flex;
+    flex-direction: column;
+    min-height: 100vh;
+}
+.card-text {
+    color: #222222;
+}
+
+.container {
+    flex: 1;
+}
+/* Navbar */
+.navbar {
+    height: 5rem;
+    background-color: white;
+}
+
+.fa-compass {
+    color: #fe424d;
+    font-size: 2rem;
+}
+
+.nav-link {
+    color: #222222 !important; 
+}
+
+/* Footer */
+.f-info-links a {
+    text-decoration: none;
+    color: #222222;
+}
+
+.f-info-links a:hover {
+    text-decoration: underline;
+}
+
+.f-info-links,
+.f-info-socials,
+.f-info-brand {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.f-info-socials i {
+    font-size: 1.2rem;
+    margin-right: 1rem;
+}
+
+.f-info{
+    text-align: center;
+    height: 8rem;
+    background-color: #ebebeb;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    align-items: center;
+}
+
+
+
+/* Cards */
+
+
+.listing-card{
+    border: none !important;
+    margin-bottom: 2rem;
+}
+
+.card-img-top {
+    border-radius: 1rem !important;
+    width: 100% !important;
+    object-fit: cover !important;
+}
+
+
+.card-body {
+    padding: 0 !important;
+}
+
+.card-text p {
+    font-weight: 400;
+}
+
+.listing-link {
+    text-decoration: none;
+}
+
+/* Card Effect  */
+.card-img-overlay {
+    opacity: 0;
+}
+
+.card-img-overlay:hover {
+   opacity: 0.2; 
+   background-color: white;
+}
+
+/* New Page  */
+.add-btn {
+    background-color: #fe424d !important;
+    border: none !important;
+}
+
+/* Edit Page  */
+.edit-btn {
+    background-color: #fe424d !important;
+    border: none !important;
+}
+
+/* Show Page */
+.show-img {
+    height: 30vh;
+}
+
+.btns {
+    display: flex;
+}
+
+.show-card {
+    padding-left: 0;
+    padding-right: 0;
+}
+
+
+
+
+
+C:\MajorProject\public\js\script.js
+
+// Example starter JavaScript for disabling form submissions if there are invalid fields
+(() => {
+  'use strict'
+
+  // Fetch all the forms we want to apply custom Bootstrap validation styles to
+  const forms = document.querySelectorAll('.needs-validation')
+
+  // Loop over them and prevent submission
+  Array.from(forms).forEach(form => {
+    form.addEventListener('submit', event => {
+      if (!form.checkValidity()) {
+        event.preventDefault()
+        event.stopPropagation()
+      }
+
+      form.classList.add('was-validated')
+    }, false)
+  })
+})()
+
+
+C:\MajorProject\routes\listing.js
+//Day 48 - 01 : Express Router 
+const express = require("express");
+const router = express.Router();
+//for above one : If you define const router = express.Router();  then you can use router.get(...), router.post(...), etc.
+const wrapAsync = require("../utils/wrapAsync.js");
+const ExpressError = require("../utils/ExpressError.js");
+const Listing = require("../models/listing.js");
+
+//Show All Listings 
+//Index Route 
+
+//Wrap Async : Day 45 - 04 
+//Index Route 
+router.get("/" , wrapAsync(async (req,res) => {
+    const allListings = await Listing.find({});
+    res.render("listings/index", { allListings }); 
+})); 
+
+//index route for above one : 
+//localhost:8080/listings per maine kuch extra add kiya jaise ke localhost:8080/listings/random , to wrapAsync error ko handle karega , aur users ko 
+//error me dikhega : Cast to ObjectId failed for value "random" (type string) at path "_id" for model "Listing" 
+            
+//New Routex`       
+router.get("/new" , (req,res) => {
+    res.render("listings/new.ejs");
+});
+
+
+//Show Route 
+
+router.get("/:id" , wrapAsync(async(req,res) => {
+    let {id} = req.params;
+    const listing = await Listing.findById(id).populate("reviews");
+    if(!listing) {
+        req.flash("error" , "Listing you requested for does not exist!");
+        res.redirect("/listings");
+    }
+    res.render("listings/show.ejs" , {listing});
+}));
+
+//Jab user kisi image ya title par click karta hai, toh us listing ki unique ID ke basis par server uski full details show.ejs mein render karta hai using findById().
+
+
+//Create Route
+
+router.post("/" , wrapAsync(async(req,res,next) => {
+        if(!req.body.listing) {
+            throw new ExpressError(400 , "Send valid data for listing");
+        }
+        const newListing = new Listing(req.body.listing);
+        await newListing.save();
+        req.flash("success" , "New Listing Created!");
+        // Flash 1 A ] for above one single line :  When a new listing is created, req.flash("success", "New Listing Created!") 
+        // stores the success message temporarily using the key "success". 
+        res.redirect("/listings");
+}));
+
+//create route 
+//Add new Listing per , price me number ki jagah string add kiya , to error handle karenge using wrapAsync 
+//aur users ko ye error dikhega : Listing validation failed: price: Cast to Number failed for value "kncf" (type string) at path "price"
+
+
+//Edit Route 
+router.get("/:id/edit" , wrapAsync(async (req , res) => {
+    let { id } = req.params;
+    const listing = await Listing.findById(id);
+    if (!listing) {
+        req.flash("error" , "Listing you requested for does not exist!");
+        //This above line : stores the message **"Listing you requested for does not exist!"** in the flash under the key `"error"`.
+        res.redirect("/listings");
+    }
+    res.render("listings/edit.ejs" , {listing});
+}));
+
+//edit route 
+//Edit from per maine , price me number ki jagah string add kiya , to error handle karenge using wrapAsync 
+//aur users ko  ye error dikhega : Listing validation failed: price: Cast to Number failed for value "kncf" (type string) at path "price"
+
+
+//Update Route 
+router.put("/:id" , wrapAsync (async (req , res) => {
+    if(!req.body.listing) {
+        throw new ExpressError(400 , "Send Valid Data for Listing");
+    }
+    let { id } = req.params;
+    await Listing.findByIdAndUpdate(id , { ...req.body.listing });
+    req.flash("success" , "Listing Updates!");
+    res.redirect(`/listings/${id}`);
+}));
+
+
+//Delete Route 
+
+router.delete("/:id" , wrapAsync(async(req,res,next) => {
+    let { id } = req.params;
+    let deletedListing = await Listing.findByIdAndDelete(id);
+    req.flash("success" , "Listing Deleted!");
+    res.redirect("/listings");
+}));
+
+module.exports = router;
+
+
+
+
+C:\MajorProject\routes\review.js
+
+
+//Day 48 - 02 : Using Express Router 
+
+const express = require("express");
+const router = express.Router({ mergeParams : true });
+//" mergeParams : true  →. Allows access to :id (listing ID) from the parent route /listings/:id/reviews ;
+const wrapAsync = require("../utils/wrapAsync.js");
+const ExpressError = require("../utils/ExpressError.js");
+const Review = require("../models/review.js");
+const Listing = require("../models/listing.js");
+
+
+//Day 46 - 05 : Create Review  From line 121 to 138 
+//Post Reviews Route 
+router.post("/" , async(req , res) => {
+    let listing = await Listing.findById(req.params.id);
+    ////for above : This line finds the listing in the database using the ID from the URL (req.params.id).
+
+    let newReview = new Review(req.body.review);
+    ////for above : This line creates a new review object using the data sent from the form (req.body.review).
+
+    listing.reviews.push(newReview);
+    ////for above : This line adds the new review to the reviews array of the listing.
+
+    await newReview.save();
+    await listing.save();
+    req.flash("success" , "New Review Created!");
+    res.redirect(`/listings/${listing._id}`);
+    ////for above : After saving, the user is redirected back to the listing's page 
+});
+
+
+//Day 47 - 09 : Deleting Reviews 
+//Delete Review Route 
+router.delete(
+    "/:reviewId",
+    wrapAsync(async (req , res) => {
+        ////for above one : Wraps the async function to automatically catch and pass errors.
+
+        let { id , reviewId } = req.params;
+        ////for above one : Extracts (listing ID) and reviewId from the URL parameters.
+
+        await Listing.findByIdAndUpdate(id , {$pull : {reviews : reviewId}});
+       ////for above one : Uses MongoDB's $pull operator to remove the reviewId from the reviews array inside the listing document.
+       
+        await Review.findByIdAndDelete(reviewId);
+        ////for above one : Deletes the review document from the Review collection using its ID.
+
+        req.flash("success" , "New Review Deleted!");
+        res.redirect(`/listings/${id}`);
+        ////for above one : Redirects the user back to the listing’s detail page after deletion.
+    })
+);
+
+module.exports = router;
+
+
+
+
+C:\MajorProject\routes\user.js
+const express = require("express");
+const router = express.Router();
+
+router.get("/signup" , (req , res) => {
+    res.render("users/signup.ejs");
+});
+//When the user goes to /signup, this router will respond and render signup.ejs.
+
+
+
+module.exports = router;
+
+
+
+C:\MajorProject\utils\ExpressError.js
+
+//Day 45 : 05 : ExpressError : from line 3 to 11 
+
+class ExpressError extends Error {
+    constructor(statusCode , message) {
+        super();
+        this.statusCode = statusCode;
+        this.message = message;
+    }
+}
+
+module.exports = ExpressError; 
+
+
+C:\MajorProject\utils\wrapAsync.js
+module.exports = (fn) => {
+    return (req , res , next) => {
+        fn(req , res , next).catch(next);
+    };
+};
+
+
+
+ 
+
+
+
+
+// function wrapAsync (fn) = {
+//     return (req , res , next) => {
+//         fn(req , res , next).catch(next);
+//     };
+// };   
+
+// try catch jo block hota hai , isse better tarike se likhne ka format hota hai wrapAsync 
+
+
+// hum 1 wrapAsync naam ka function banayenge , jiske arguments me 1 function ayega (fn) , ye function return karega arguments (req , res , next) 
+//aur last function ka kaam hota hai , to execute the same function with the same parameters 
+
+
+
+C:\MajorProject\views\includes\flash.ejs
+
+<% if(success && success.length) {%>
+    <div class="alert alert-success alert-dismissible fade show col-6 offset-3" role="alert">
+        <%= success %>
+        <!-- Flash 1 C ] for above one :  This line shows the message (like: "New Listing Created!") on the web page. -->
+        <button
+        type="button"
+        class="btn-close"
+        data-bs-dismiss="alert"
+        aria-label="Close"
+        ></button>
+    </div>
+<% } %>
+
+<% if(error && error.length) {%>
+    <div class="alert alert-danger alert-dismissible fade show col-6 offset-3" role="alert">
+        <%= error %>
+        <!-- for above one: This line shows the error message (like: "Listing you requested for does not exist!") on the web page. -->
+        <button
+        type="button"
+        class="btn-close"
+        data-bs-dismiss="alert"
+        aria-label="Close"
+        ></button>
+    </div>
+<% } %>
+
+
+
+C:\MajorProject\views\includes\footer.ejs
+<!-- Day 42 : 03 : Footer  -->
+<footer>
+    <div class="f-info">
+        <div class="f-info-socials">
+            <i class="fa-brands fa-square-facebook"></i>
+            <i class="fa-brands fa-square-instagram"></i>
+            <i class="fa-brands fa-linkedin"></i>
+        </div>
+        <div class="f-info-brand">&copy; Wanderlust Private Limited</div>
+        <div class="f-info-links">
+            <a href="/privacy">Privacy</a>
+            <a href="/terms">Terms</a>
+        </div>
+    </div>
+</footer>   
+
+
+C:\MajorProject\views\includes\navbar.ejs
+<!-- Day 42 : 02 : Navbar -->
+<nav class="navbar navbar-expand-md bg-body-light border-bottom sticky-top">
+  <div class="container-fluid">
+    <a class="navbar-brand" href="/"><i class="fa-regular fa-compass"></i></a>
+    <button 
+    class="navbar-toggler" 
+    type="button" 
+    data-bs-toggle="collapse" 
+    data-bs-target="#navbarNav" 
+    >
+      <span class="navbar-toggler-icon"></span>
+    </button>
+    <div class="collapse navbar-collapse" id="navbarNav">
+      <ul class="navbar-nav">
+        <li class="nav-item">
+          <a class="nav-link active" href="/">Home</a>
+        </li>
+        <li class="nav-item">
+          <a class="nav-link" href="/listings">All Listings</a>
+        </li>
+        <li class="nav-item">
+          <a class="nav-link" href="/listings/new">Add new Listings</a>
+        </li>
+      </ul>
+    </div>
+  </div>
+</nav>
+
+
+
+C:\MajorProject\views\layouts\boilerplate.ejs
+<!-- Day 42 : 01 : Creating Boilerplate  -->
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Wanderlust</title>
+    <link rel="stylesheet" href="/css/style.css">
+    <link 
+    href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.6/dist/css/bootstrap.min.css" rel="stylesheet" integrity="sha384-4Q6Gf2aSP4eDXB8Miphtr37CMZZQ5oXLH2yaXMJ2w8e2ZtHTl7GptT4jmndRuHDT" crossorigin="anonymous" 
+    />
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.7.2/css/all.min.css" />
+</head>
+<body>
+    <%- include("../includes/navbar.ejs") %>
+    <div class="container">
+        <%- include("../includes/flash.ejs") %> <%- body %>
+    </div>
+
+        <%- include("../includes/footer.ejs") %>
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.6/dist/js/bootstrap.bundle.min.js" integrity="sha384-j1CDi7MgGQ12Z7Qab0qlWQ/Qqz24Gc6BM0thvEMVjHnfYGF0rmFCozFSxQBxwHKO" crossorigin="anonymous"></script>
+    <script src="/js/script.js"></script>
+</body>
+</html>
+
+C:\MajorProject\views\listings\edit.ejs
+
+<!-- Day 42 : 06 : Styling Edit Listing  -->
+
+<% layout("/layouts/boilerplate") %>
+<div class="row mt-3">
+    <div class="col-8 offset-2">
+    <h3>Edit Your Listings</h3>
+    <form method="POST" action="/listings/<%= listing._id %>?_method=PUT">
+        <div class="mb-3">
+            <label for="title" class="form-label">Title</label>
+            <input 
+            name="listing[title]" 
+            value="<%= listing.title %>" 
+            type="text" 
+            class="form-control"
+            />
+        </div>
+        <div class="mb-3">
+            <label for="description" class="form-label">Description</label>
+            <textarea name="listing[description]" class="form-control"><%= listing.description %></textarea>
+        </div>
+        <div class="mb-3">
+            <label for="image" class="form-label">Image Link</label>
+            <input name="listing[image]" value="<%= listing.image %>" type="text" class="form-control"/>
+        </div>
+        <div class="row">
+            <div class="mb-3 col-md-4">
+            <label for="price" class="form-label">Price</label>
+            <input name="listing[price]" value="<%= listing.price %>" type="text" class="form-control" />
+        </div>
+        <div class="mb-3 col-md-8">
+            <label for="country" class="form-label">Country</label>
+            <input name="listing[country]" value="<%= listing.country %>" type="text" class="form-control"/>
+        </div>
+        </div>
+        <div class="mb-3">
+        <label for="location" class="form-label">Location</label>
+        <input name="listing[location]" value="<%= listing.location %>" type="text" class="form-control"/>
+        </div>
+        <button class="btn btn-dark edit-btn mt-3 mb-2">Edit</button>
+    </form>
+    </div>
+</div>
+
+
+
+C:\MajorProject\views\listings\index.ejs
+<!-- Day 42 : 04 : Styling Index  -->
+<% layout("layouts/boilerplate") %>  
+    <h3>All Listings</h3>
+    <div class="row row-cols-lg-3 row-cols-md-2 row-cols-sm-1">
+        <% for (let listing of allListings) { %>
+            <div class="col">
+                <div class="card h-100">
+                    <a href="/listings/<%= listing._id %>" class="listing-link">
+                          <div class="card col listing-card">
+                        <img 
+                            src="<%= listing.image %>" 
+                            class="card-img-top" 
+                            alt="listing_image"
+                            style="height: 20rem; object-fit: cover;"
+                        />  
+                        <div class="card-img-overlay"></div>
+                        <div class="card-body">
+                            <p class="card-text">
+                                <b><%= listing.title %></b><br/>
+                                <% if (listing.price !== null && listing.price !== undefined) { %>
+                                &#8377;<%= listing.price.toLocaleString("en-IN") %> / night
+                                <% } else { %>
+                                <span>Price not available</span>
+                                <% } %>
+                            </p>
+                            </div>
+                        </div>
+                    </a>
+                </div>
+            </div>
+        <% } %>
+    </div>
+
+
+
+
+
+C:\MajorProject\views\listings\new.ejs
+<!-- Day 42 : 05 : Styling New Listings  -->
+
+<% layout("layouts/boilerplate") %>
+<div class="row mt-1">
+    <div class="col-8 offset-2">
+    <h3>Create a New Listing</h3>
+    <form method="POST" action="/listings" novalidate class="needs-validation">
+        <!-- Form Validation : Day 45 - 01       novalidate class="needs-validation" -->
+        <div class="mb-3">
+            <label for="title" class="form-label">Title</label>
+            <input 
+            name="listing[title]" 
+            placeholder="enter title" 
+            type="text" 
+            class="form-control"
+            required
+            />
+
+            <!-- Success And Failure Text : Day 45 - 02     -->      
+            <div class="invalid-feedback">Title should be valid</div>
+            <div class="valid-feedback">Title Looks Good!</div>
+        </div>
+        <div class="mb-3">
+            <label for="description" class="form-label">Description</label>
+            <textarea 
+            name="listing[description]" 
+            class="form-control"
+            required
+            ></textarea>
+            <div class="invalid-feedback">Please enter a short description</div>
+        </div>
+        <div class="mb-3">
+            <label for="image" class="form-label">Image Link</label>
+            <input 
+            name="listing[image]" 
+            placeholder="enter image URL/Link" 
+            type="text" 
+            class="form-control"
+            />
+        </div>
+        <div class="row">
+            <div class="mb-3 col-md-4">
+            <label for="price" class="form-label">Price</label>
+            <input name="listing[price]" 
+            placeholder="enter price" 
+            type="text" 
+            class="form-control"  
+            required      
+            />
+            <div class="invalid-feedback">Price should be valid</div>
+        </div>
+        <div class="mb-3 col-8">
+            <label for="country" class="form-label">Country</label>
+            <input name="listing[country]" 
+            placeholder="enter country" 
+            type="text"
+            class="form-control" 
+            required
+            />
+            <div class="invalid-feedback">Country name should be valid</div>
+        </div>
+        </div>
+        <div class="mb-md-3">
+            <label for="location" class="form-label">Location</label>
+            <input name="listing[location]" 
+            placeholder="enter location" 
+            type="text" 
+            class="form-control"
+            required
+            />
+            <div class="invalid-feedback">Location should be valid</div>
+        </div>
+        <button class="btn btn-dark add-btn mt-3 mb-2">Add</button>
+    </form>
+    </div>
+</div>
+
+             <!-- Custom Error Class :Try and Catch Block :  Day 45 - 03 : See code on Book   -->
+
+
+
+
+C:\MajorProject\views\listings\show.ejs
+<!-- Day 42 : 07 : Styling Show Listing  -->
+<% layout("layouts/boilerplate") %>
+    <div class="row mt-3">
+        <div class="col-8 offset-3">     
+    <h3><%= listing.title %></h3>
+    </div>
+    <div class="card col-6 offset-3 show-card  listing-card">
+        <img 
+        src="<%= listing.image %>" 
+        class="card-img-top show-img" 
+        alt="listing_image"
+        />
+  <div class="card-body">
+    <p class="card-text">
+        <%= listing.description %> <br>
+        &#8377; <%= listing.price ? listing.price.toLocaleString("en-IN") : "N/A" %> <br>   
+        <%= listing.location %><br>
+        <%= listing.country %><br>
+    </p>
+  </div>
+    </div>
+    <br />
+    <div class="btns">
+        <a href="/listings/<%= listing._id %>/edit"
+        class="btn btn-dark col-1 offset-3 edit-btn"
+        >Edit</a>
+
+    <form method="POST" action="/listings/<%=listing._id%>?_method=DELETE">
+        <button class="btn btn-dark offset-5">Delete</button>
+    </form>
+    </div>
+
+    <!-- Day 47 - 04 : Creating Review  -->
+     <div class="col-8 offset-3 mb-3">
+        <hr />
+        <h4>Leave a Review</h4>
+        <form action="/listings/<%= listing.id %>/reviews" 
+            method="POST" 
+            novalidate 
+            class="needs-validation"
+            >
+            <div class="mb-3 mt-3">
+                <label for="rating" class="form-label">Rating</label>
+                <input type="range" min="1" max="5" id="rating" name="review[rating]" class="form-range"/>
+            </div>
+            <div class="mb-3 mt-3">
+                <label for="comment" class="form-label">Comments</label>
+                <textarea
+                name="review[comment]"
+                id="comment"
+                cols="30"
+                rows="5"
+                class="form-control"
+                required
+                ></textarea>
+                <div class="invalid-feedback">
+                    Please add some comments for review
+                </div>
+            </div>
+            <button class="btn btn-outline-dark">Submit</button>
+        </form>
+
+        <hr />
+        <p><b>All Reviews</b></p>
+        <div class="row">
+            <% for(review of listing.reviews) { %>
+        <div class="card col-5 ms-3 mb-3">
+            <div class="card-body">
+                <h5 class="card-title">Jon Doe</h5>
+                <p class="card-text"><%= review.comment %></p>
+                <p class="card-text"><%= review.rating %>stars</p>
+                <form
+                class="mb-3"
+                method="POST"
+                action="/listings/<%= listing._id %>/reviews/<%= review._id %>?_method=DELETE"
+                >
+                <button class="btn btn-sm btn-dark">Delete</button>
+            </form>
+            </div>
+        </div>
+         <% } %>
+         </div>
+     </div>
+</div>
+  
+
+C:\MajorProject\views\users\signup.ejs
+
+<% layout("/layouts/boilerplate") %>
+
+<div class="row mt-3">
+    <h1 class="col-6 offset-3">SignUp on Wanderlust</h1>
+    <div class="col-6 offset-3">
+        <form action="/signup" method="POST" class="needs-validation" novalidate>
+            <div class="mb-3">
+                <label for="username" class="form-label">Username</label>
+                <input
+                name="username"
+                id="username"
+                type="text"
+                class="form-control"
+                required
+                />
+                <div class="valid-feedback">Looks good!</div>
+            </div>
+
+            <div class="mb-3">
+                <label for="email" class="form-label">Email</label>
+                <input
+                name="email"
+                id="email"
+                type="email"
+                class="form-control"
+                required
+                />
+            </div>
+
+            <div class="mb-3">
+                <label for="password" class="form-label">Password</label>
+                <input
+                name="password"
+                id="password"
+                type="password"
+                class="form-control"
+                required
+                />
+            </div>
+            <button class="btn btn-success">SignUp</button>
+        </form>
+    </div> 
+</div>
+
+
+
+C:\MajorProject\views\error.ejs
+<!-- Day 45 : 06 : Error -->
+<% layout("/layouts/boilerplate") %>
+
+<div class="row mt-3">
+    <div class="alert alert-danger col-6 offset-3" role="alert">
+        <p class="alert-heading"> <%= message %></p>
+    </div>
+</div>
+
+
+
+
+
+
+
+
+
+    
+
+
+
+
+
+
+app.js
+models/listing.js
+models/review.js
+models/user.js
+routes/listing.js
+routes/review.js
+routes/user.js
+utils/wrapAsync.js
+utils/ExpressError.js
+init/data.js
+init/index.js
+public/css/style.css
+public/js/script.js
+views/layouts/boilerplate.ejs
+views/includes/*.ejs
+views/listings/*, views/users/signup.ejs, views/error.ejs
+ 

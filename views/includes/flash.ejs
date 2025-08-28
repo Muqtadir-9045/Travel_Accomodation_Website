@@ -1,0 +1,25 @@
+<% if(success && success.length) {%>
+    <div class="alert alert-success alert-dismissible fade show col-6 offset-3" role="alert">
+        <%= success %>
+        <!-- Flash 1 C ] for above one :  This line shows the message (like: "New Listing Created!") on the web page. -->
+        <button
+        type="button"
+        class="btn-close"
+        data-bs-dismiss="alert"
+        aria-label="Close"
+        ></button>
+    </div>
+<% } %>
+
+<% if(error && error.length) {%>
+    <div class="alert alert-danger alert-dismissible fade show col-6 offset-3" role="alert">
+        <%= error %>
+        <!-- for above one: This line shows the error message (like: "Listing you requested for does not exist!") on the web page. -->
+        <button
+        type="button"
+        class="btn-close"
+        data-bs-dismiss="alert"
+        aria-label="Close"
+        ></button>
+    </div>
+<% } %>

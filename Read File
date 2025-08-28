@@ -1,0 +1,28 @@
+app.js
+models/listing.js
+models/review.js
+models/user.js
+routes/listing.js
+routes/review.js
+routes/user.js
+utils/wrapAsync.js
+utils/ExpressError.js
+init/data.js
+init/index.js
+public/css/style.css
+public/js/script.js
+views/layouts/boilerplate.ejs
+views/includes/*.ejs
+views/listings/*, views/users/signup.ejs, views/error.ejs
+
+
+
+
+
+
+User selects image in form and submits.
+Multer receives the file and, using CloudinaryStorage, uploads it to Cloudinary.
+Cloudinary stores the image and returns a URL and filename.
+Your controller saves the URL and filename in MongoDB.
+Your EJS templates display the image using the stored URL.
+ 
